@@ -1,0 +1,1298 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>手機版美式躲避球：戰術對話篇</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            background-color: #111827; 
+            color: white; 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+            touch-action: none; 
+        }
+        #game-container { 
+            position: relative; 
+            width: 100vw; 
+            height: 100vh; 
+            overflow: hidden; 
+            background-color: #1a202c; 
+        }
+        canvas { 
+            display: block; 
+            width: 100%; 
+            height: 100%; 
+        }
+        
+        /* 手機版對話框與選項 UI (緊湊版) */
+        #dialog-layer { 
+            position: absolute; 
+            inset: 0; 
+            display: flex; 
+            flex-direction: column; 
+            justify-content: flex-end; 
+            pointer-events: none; 
+            padding: 10px; 
+            z-index: 10; 
+            padding-bottom: max(10px, env(safe-area-inset-bottom)); 
+        }
+        .dialog-box { 
+            background: rgba(17, 24, 39, 0.95); 
+            border: 2px solid #FBBF24; 
+            border-radius: 12px; 
+            padding: 12px 14px; 
+            box-shadow: 0 -8px 30px rgba(0,0,0,0.6); 
+            pointer-events: auto; 
+            transform: translateY(120%); 
+            transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275); 
+            max-height: 65vh; 
+            overflow-y: auto; 
+            display: flex; 
+            flex-direction: column; 
+            transform-origin: bottom center; 
+        }
+        .dialog-box.show { 
+            transform: translateY(0) scale(1); 
+            opacity: 1; 
+        }
+        .dialog-box.show.shrunk { 
+            transform: translateY(10px) scale(0.85); 
+            opacity: 0.65; 
+            pointer-events: none; 
+            border-color: rgba(251, 191, 36, 0.5);
+        }
+        
+        .choice-btn { 
+            background: #374151; 
+            border: 1px solid #4B5563; 
+            color: white; 
+            padding: 10px 14px; 
+            border-radius: 8px; 
+            margin-top: 8px; 
+            width: 100%; 
+            text-align: left; 
+            transition: all 0.2s; 
+            cursor: pointer; 
+            display: flex; 
+            align-items: center; 
+            font-size: 14px; 
+        }
+        .choice-btn:active { background: #4B5563; border-color: #FBBF24; transform: scale(0.98); }
+        
+        .choice-btn.ai-btn { background: #1e3a8a; border-color: #3b82f6; }
+        .choice-btn.ai-btn:active { background: #1e40af; }
+        .choice-btn .ai-icon { font-size: 16px; margin-right: 8px; }
+
+        .choice-btn .number { 
+            background: #FBBF24; 
+            color: black; 
+            font-weight: bold; 
+            width: 22px; 
+            height: 22px; 
+            border-radius: 50%; 
+            display: flex; 
+            justify-content: center; 
+            align-items: center; 
+            margin-right: 10px; 
+            flex-shrink: 0; 
+            font-size: 13px; 
+        }
+
+        .coach-avatar { 
+            width: 40px; 
+            height: 40px; 
+            background: #EF4444; 
+            border-radius: 50%; 
+            border: 2px solid white; 
+            display: flex; 
+            justify-content: center; 
+            align-items: center; 
+            font-size: 20px; 
+            margin-right: 10px; 
+            flex-shrink: 0; 
+            box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+        }
+
+        #dialog-text {
+            font-size: 14px;
+            line-height: 1.5;
+        }
+
+        #ask-coach-container { display: none; margin-top: 10px; padding-top: 10px; border-top: 1px solid #4B5563; }
+        #ai-response { margin-top: 8px; font-size: 13px; color: #93C5FD; background: rgba(59, 130, 246, 0.1); padding: 8px; border-radius: 6px; border-left: 3px solid #3B82F6; display: none; }
+        .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(255,255,255,0.3); border-radius: 50%; border-top-color: #fff; animation: spin 1s ease-in-out infinite; margin-right: 6px; vertical-align: middle; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .level-btn {
+            background: rgba(37, 99, 235, 0.8);
+            border: 2px solid #3B82F6;
+            padding: 12px 20px;
+            border-radius: 12px;
+            margin-bottom: 12px;
+            width: 100%;
+            max-width: 320px;
+            text-align: center;
+            font-weight: bold;
+            font-size: 16px;
+            transition: all 0.2s;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+        }
+        .level-btn:active { transform: scale(0.95); filter: brightness(1.2); }
+
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <canvas id="gameCanvas"></canvas>
+        
+        <div id="dialog-layer">
+            <div id="dialog-box" class="dialog-box mx-auto w-full max-w-md">
+                <div class="flex items-start mb-1 relative">
+                    <div class="coach-avatar">👨‍🏫</div>
+                    <div class="flex-1">
+                        <div class="flex justify-between items-center">
+                            <h3 class="text-yellow-400 font-bold text-[14px] mb-1">戰術教練</h3>
+                            <button id="toggle-ask-btn" class="text-[12px] bg-blue-600 hover:bg-blue-500 text-white px-2 py-1 rounded hidden transition shadow">✨ 問教練</button>
+                        </div>
+                        <p id="dialog-text" class="text-gray-100">歡迎來到美式躲避球戰術板！</p>
+                    </div>
+                </div>
+                
+                <div id="ask-coach-container">
+                    <p class="text-[12px] text-gray-400 mb-2">對規則有疑問？直接問教練吧！</p>
+                    <div class="flex gap-2">
+                        <input type="text" id="ask-coach-input" class="flex-1 bg-gray-700 text-white border border-gray-500 rounded px-2 py-1 text-[13px] outline-none" placeholder="例如：砸到鞋子算出局嗎？">
+                        <button id="submit-ask-btn" class="bg-blue-600 hover:bg-blue-500 text-white px-3 py-1 rounded font-bold text-[13px] whitespace-nowrap flex justify-center items-center">送出</button>
+                    </div>
+                    <div id="ai-response"></div>
+                </div>
+
+                <div id="choices-container" class="mt-1 hidden flex-col">
+                </div>
+                <button id="next-btn" class="mt-3 bg-yellow-500 hover:bg-yellow-400 text-black font-bold py-2 px-6 rounded-full self-end ml-auto block shadow-lg text-[14px]">
+                    繼續
+                </button>
+            </div>
+        </div>
+
+        <div id="title-screen" class="absolute inset-0 bg-gray-900/95 flex flex-col items-center justify-center pointer-events-auto z-50 p-6 overflow-y-auto">
+            <div class="text-5xl mb-3 mt-4">🏐</div>
+            <h1 class="text-3xl font-bold text-yellow-400 mb-2 text-center leading-tight">美式躲避球<br><span class="text-xl text-white">戰術抉擇體驗</span></h1>
+            <p class="text-gray-300 text-center mb-6 text-[14px] leading-relaxed">
+                模擬真實賽場局勢。<br>你需要根據規則，做出最正確的判斷！
+            </p>
+            
+            <div class="w-full flex flex-col items-center mt-2">
+                <button class="level-btn bg-gray-600 border-gray-400" onclick="startGame('basic_abcd')">
+                    基礎篇：ABCD核心 與 誠實制
+                </button>
+                <button class="level-btn bg-blue-600 border-blue-400" onclick="startGame('intro')">
+                    第一關：開局與基礎攻防 (6v6)
+                </button>
+                <button class="level-btn bg-purple-600 border-purple-400" onclick="startGame('level2_intro')">
+                    第二關：進階觀念與危機 (中盤)
+                </button>
+                <button class="level-btn bg-green-600 border-green-400" onclick="startGame('level3_intro')">
+                    第三關：彈射球與團隊救援
+                </button>
+                <button class="level-btn bg-orange-600 border-orange-400" onclick="startGame('level4_intro')">
+                    第四關：攻擊戰術與暗號
+                </button>
+            </div>
+
+            <div class="mt-6 mb-4 bg-blue-900/50 border border-blue-500 text-blue-200 text-[12px] px-4 py-2 rounded max-w-xs text-center shadow-lg">
+                ✨ <strong>AI 升級版</strong>：關卡中隨時可向 AI 教練提問規則！
+            </div>
+        </div>
+    </div>
+
+<script>
+    // --- Gemini API 整合 ---
+    const apiKey = ""; 
+
+    async function fetchGeminiAPI(prompt, retries = 5) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+        const payload = { contents: [{ parts: [{ text: prompt }] }] };
+
+        let delay = 1000;
+        for (let i = 0; i < retries; i++) {
+            try {
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (!response.ok) throw new Error(`HTTP 錯誤! 狀態碼: ${response.status}`);
+                const data = await response.json();
+                return data.candidates?.[0]?.content?.parts?.[0]?.text || "教練目前喉嚨沙啞，請稍後再試。";
+            } catch (error) {
+                if (i === retries - 1) return "連線至教練的對講機失敗，請稍後再試。";
+                await new Promise(res => setTimeout(res, delay));
+                delay *= 2;
+            }
+        }
+    }
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    const dialogBox = document.getElementById('dialog-box');
+    const dialogText = document.getElementById('dialog-text');
+    const choicesContainer = document.getElementById('choices-container');
+    const nextBtn = document.getElementById('next-btn');
+    const titleScreen = document.getElementById('title-screen');
+
+    let COURT_WIDTH, COURT_HEIGHT;
+    let CENTER_Y, ATTACK_LINE_P1_Y, ATTACK_LINE_P2_Y; 
+    let courtDrawX, courtDrawY, courtDrawW, courtDrawH;
+
+    function resizeCanvas() {
+        COURT_WIDTH = window.innerWidth;
+        COURT_HEIGHT = window.innerHeight;
+        canvas.width = COURT_WIDTH;
+        canvas.height = COURT_HEIGHT;
+        
+        CENTER_Y = COURT_HEIGHT / 2;
+        
+        let marginX = COURT_WIDTH * 0.05;
+        let marginY = COURT_HEIGHT * 0.08;
+        courtDrawW = COURT_WIDTH - marginX * 2;
+        
+        if(courtDrawW > 500) {
+            courtDrawW = 500;
+            marginX = (COURT_WIDTH - 500) / 2;
+        }
+        courtDrawH = COURT_HEIGHT - marginY * 2;
+        courtDrawX = marginX;
+        courtDrawY = marginY;
+
+        let halfCourtH = courtDrawH / 2;
+        ATTACK_LINE_P1_Y = CENTER_Y + halfCourtH * 0.33; 
+        ATTACK_LINE_P2_Y = CENTER_Y - halfCourtH * 0.33; 
+
+        drawScene();
+    }
+    
+    window.addEventListener('resize', resizeCanvas);
+
+    let isAnimating = false;
+    let currentAnimation = null;
+    let animationTimer = 0;
+    
+    let teamBlue = [];
+    let teamRed = [];
+    let balls = []; 
+    
+    let pObj = null, eObj = null, tObj = null, outTeammate = null; 
+    let currentScenarioNode = null;
+    let loopRunning = false; 
+    
+    const toggleAskBtn = document.getElementById('toggle-ask-btn');
+    const askCoachContainer = document.getElementById('ask-coach-container');
+    const askCoachInput = document.getElementById('ask-coach-input');
+    const submitAskBtn = document.getElementById('submit-ask-btn');
+    const aiResponse = document.getElementById('ai-response');
+
+    toggleAskBtn.addEventListener('click', () => {
+        const isHidden = askCoachContainer.style.display === 'none' || askCoachContainer.style.display === '';
+        askCoachContainer.style.display = isHidden ? 'block' : 'none';
+        if (isHidden) {
+            askCoachInput.focus();
+            setTimeout(() => { dialogBox.scrollTop = dialogBox.scrollHeight; }, 50);
+        }
+    });
+
+    submitAskBtn.addEventListener('click', async () => {
+        const question = askCoachInput.value.trim();
+        if (!question) return;
+
+        submitAskBtn.innerHTML = '<span class="spinner"></span>';
+        submitAskBtn.disabled = true; askCoachInput.disabled = true;
+        aiResponse.style.display = 'block';
+        aiResponse.innerHTML = "教練思考中...";
+        setTimeout(() => { dialogBox.scrollTop = dialogBox.scrollHeight; }, 50);
+
+        const prompt = `你現在是一位充滿熱情、熟悉「美式躲避球 (WDBF 規則)」的專業教練。有一位新手球員在模擬器問了這個問題：「${question}」
+        請用繁體中文、熱情且鼓勵的口吻回答他。回答請保持簡短精煉（約2~3句話）。`;
+
+        const answer = await fetchGeminiAPI(prompt);
+
+        aiResponse.innerHTML = `<strong>👨‍🏫 教練回覆：</strong><br>${answer.replace(/\n/g, '<br>')}`;
+        submitAskBtn.innerHTML = '送出';
+        submitAskBtn.disabled = false; askCoachInput.disabled = false;
+        askCoachInput.value = '';
+        setTimeout(() => { dialogBox.scrollTop = dialogBox.scrollHeight; }, 50);
+    });
+
+    askCoachInput.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') submitAskBtn.click();
+    });
+
+    resizeCanvas();
+
+    function drawScene() {
+        ctx.fillStyle = '#111827';
+        ctx.fillRect(0, 0, COURT_WIDTH, COURT_HEIGHT);
+        
+        ctx.fillStyle = '#db9c6e'; 
+        ctx.fillRect(courtDrawX, courtDrawY, courtDrawW, courtDrawH);
+        
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.strokeRect(courtDrawX, courtDrawY, courtDrawW, courtDrawH);
+
+        ctx.beginPath();
+        ctx.moveTo(courtDrawX, CENTER_Y);
+        ctx.lineTo(courtDrawX + courtDrawW, CENTER_Y);
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.stroke();
+
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(courtDrawX, ATTACK_LINE_P2_Y);
+        ctx.lineTo(courtDrawX + courtDrawW, ATTACK_LINE_P2_Y);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+        ctx.stroke();
+        
+        ctx.beginPath();
+        ctx.moveTo(courtDrawX, ATTACK_LINE_P1_Y);
+        ctx.lineTo(courtDrawX + courtDrawW, ATTACK_LINE_P1_Y);
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+        ctx.font = '12px Arial';
+        ctx.textAlign = 'right';
+        ctx.fillText('3米啟動線', courtDrawX + courtDrawW - 10, ATTACK_LINE_P1_Y + 18);
+        ctx.fillText('3米啟動線', courtDrawX + courtDrawW - 10, ATTACK_LINE_P2_Y - 8);
+
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.1)'; 
+        ctx.fillRect(courtDrawX, courtDrawY, courtDrawW, courtDrawH / 2);
+        ctx.fillStyle = 'rgba(59, 130, 246, 0.1)'; 
+        ctx.fillRect(courtDrawX, CENTER_Y, courtDrawW, courtDrawH / 2);
+
+        balls.forEach(b => { if (!b.isHeld && !b.thrown && !b.hidden) drawBall(b.x, b.y); });
+        balls.forEach(b => { if (b.thrown) drawBall(b.x, b.y, true); });
+
+        teamRed.forEach(char => { drawCharacter(char); });
+        teamBlue.forEach(char => { drawCharacter(char); });
+    }
+
+    function drawCharacter(char) {
+        ctx.save();
+        
+        if (char.isOut) {
+            ctx.globalAlpha = 0.3;
+            if (char.team === 'blue') {
+                ctx.translate(courtDrawX - 20, courtDrawY + courtDrawH - 40);
+            } else {
+                ctx.translate(courtDrawX + courtDrawW + 20, courtDrawY + 40);
+            }
+        } else {
+            ctx.translate(char.x, char.y);
+        }
+        
+        ctx.beginPath(); ctx.arc(0, 0, 15, 0, Math.PI*2);
+        ctx.fillStyle = char.color; ctx.fill();
+        ctx.lineWidth = char.isUser ? 3 : 2; 
+        ctx.strokeStyle = char.isUser ? '#FBBF24' : '#FFF'; 
+        ctx.stroke();
+        
+        if (char.hasBall) {
+            ctx.beginPath(); 
+            let ballOffsetX = 12;
+            let ballOffsetY = char.team === 'red' ? 10 : -10; 
+            ctx.arc(ballOffsetX, ballOffsetY, 7, 0, Math.PI*2);
+            ctx.fillStyle = '#F97316'; ctx.fill(); ctx.stroke();
+            
+            if (char.ballCount > 1) {
+                ctx.beginPath(); 
+                ctx.arc(-ballOffsetX, ballOffsetY, 7, 0, Math.PI*2);
+                ctx.fillStyle = '#F97316'; ctx.fill(); ctx.stroke();
+            }
+        }
+
+        ctx.fillStyle = 'white';
+        if (char.team === 'red') {
+            ctx.beginPath(); ctx.arc(-5, 6, 2.5, 0, Math.PI*2); ctx.arc(5, 6, 2.5, 0, Math.PI*2); ctx.fill();
+        } else {
+            ctx.beginPath(); ctx.arc(-5, -6, 2.5, 0, Math.PI*2); ctx.arc(5, -6, 2.5, 0, Math.PI*2); ctx.fill();
+        }
+        ctx.restore();
+        
+        if (char.name && !char.isOut) {
+            ctx.fillStyle = char.isUser ? '#FBBF24' : '#FFF';
+            ctx.font = 'bold 12px Arial'; 
+            ctx.textAlign = 'center';
+            let textY = char.team === 'red' ? char.y - 22 : char.y + 26;
+            ctx.fillText(char.name, char.x, textY);
+        }
+    }
+
+    function drawBall(x, y, isFlying = false) {
+        ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI*2);
+        ctx.fillStyle = '#F97316'; ctx.fill();
+        ctx.lineWidth = 1; ctx.strokeStyle = '#000'; ctx.stroke();
+        if (isFlying) {
+            ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI*2);
+            ctx.fillStyle = 'rgba(249, 115, 22, 0.3)'; ctx.fill();
+        }
+    }
+
+    function easeInOutQuad(t) { return t<.5 ? 2*t*t : -1+(4-2*t)*t; }
+
+    function animateLoop() {
+        let stillAnimating = false;
+
+        if (isAnimating && currentAnimation) {
+            animationTimer += 0.5; 
+            let progress = currentAnimation.duration > 0 ? animationTimer / currentAnimation.duration : 1;
+            if (progress > 1) progress = 1;
+
+            let easedProgress = easeInOutQuad(progress);
+            if (currentAnimation.onFrame) currentAnimation.onFrame(easedProgress);
+
+            if (progress === 1) {
+                isAnimating = false;
+                if (currentAnimation.onComplete) currentAnimation.onComplete();
+            } else {
+                stillAnimating = true;
+            }
+        }
+
+        let ballsFlying = false;
+        if (balls.some(b => b.thrown)) {
+            ballsFlying = true;
+            balls.forEach(b => {
+                if (b.thrown) {
+                    b.x += b.vx * 0.5; 
+                    b.y += b.vy * 0.5;
+                    
+                    let hitTarget = null;
+                    let allChars = [...teamBlue, ...teamRed];
+                    for (let char of allChars) {
+                        if (!char.isOut && char !== b.thrower && Math.hypot(char.x - b.x, char.y - b.y) < 20) {
+                            hitTarget = char; 
+                            break;
+                        }
+                    }
+
+                    if (hitTarget) {
+                        b.thrown = false; 
+                        let anim = currentAnimation;
+                        currentAnimation = null; 
+                        if (anim && anim.onHit) anim.onHit(hitTarget);
+                    } else if (b.y > courtDrawY + courtDrawH || b.y < courtDrawY || b.x < courtDrawX || b.x > courtDrawX + courtDrawW) {
+                        b.thrown = false; 
+                        let anim = currentAnimation;
+                        currentAnimation = null; 
+                        if (anim && anim.onMiss) anim.onMiss();
+                    }
+                }
+            });
+        }
+
+        drawScene();
+
+        if (stillAnimating || ballsFlying) {
+            loopRunning = true;
+            requestAnimationFrame(animateLoop);
+        } else {
+            loopRunning = false;
+        }
+    }
+
+    function playAnimation(animDef) {
+        currentAnimation = animDef;
+        animationTimer = 0;
+        isAnimating = true;
+        if (!loopRunning) {
+            loopRunning = true;
+            requestAnimationFrame(animateLoop);
+        }
+    }
+
+    const scenarios = {
+        // ==========================================
+        // 基礎篇：ABCD核心 與 誠實制 (Honor System)
+        // ==========================================
+        basic_abcd: {
+            setup: () => {
+                teamBlue = []; teamRed = []; balls = [];
+                let px = courtDrawX + courtDrawW / 2;
+                let py = courtDrawY + courtDrawH - 50;
+                pObj = { x: px, y: py, color: '#3B82F6', hasBall: false, ballCount: 0, isOut: false, team: 'blue', isUser: true, name: '你' };
+                teamBlue.push(pObj);
+
+                let ex = courtDrawX + courtDrawW / 2;
+                let ey = courtDrawY + 50;
+                eObj = { x: ex, y: ey, color: '#EF4444', hasBall: true, ballCount: 1, isOut: false, team: 'red', isUser: false, name: '對手' };
+                teamRed.push(eObj);
+
+                balls.push({x: eObj.x, y: eObj.y, isHeld: true, thrown: false, vx:0, vy:0, id: 0, thrower: eObj, hidden: false});
+                
+                tObj = null; outTeammate = null;
+                drawScene();
+            },
+            dialog: "【基礎篇：ABCD 四大核心】<br>上場前，先牢記美式躲避球的四個基本動作：<br>🎯 <b>A</b>ttack (攻擊)：丟球淘汰對手<br>🛡️ <b>B</b>lock (擋擊)：用手上的球擋開攻擊<br>🤲 <b>C</b>atch (接球)：徒手接住攻擊<br>💨 <b>D</b>odge (閃避)：靈活躲開飛來的球",
+            action: () => { loadScenario('basic_outs'); }
+        },
+        basic_outs: {
+            setup: () => { drawScene(); },
+            dialog: "【基礎篇：四大出局條件】<br>在場上，如果你發生以下 4 種情況，就會被判定出局 (Out) 喔：<br><br>1️⃣ <b>被擊中</b>：身體或衣物被活球直接砸中。<br>2️⃣ <b>被接殺</b>：你丟出去的球，在落地前被對手接住。<br>3️⃣ <b>踩線</b>：腳踩到或越過白色的邊界線/中線。<br>4️⃣ <b>掉球</b>：用手上的球去擋，但手上的球卻不小心被打落。",
+            action: () => { loadScenario('basic_intro'); }
+        },
+        basic_intro: {
+            setup: () => { drawScene(); },
+            dialog: "【基礎篇：誠實制】<br>除了 ABCD 技巧，這項運動真正的靈魂是：「誠實 (Honor System)」。<br><br>現在對手朝你丟了一顆球...",
+            action: () => {
+                dialogBox.classList.add('shrunk');
+                choicesContainer.style.display = 'none';
+
+                eObj.hasBall = false; eObj.ballCount = 0;
+                balls[0].isHeld = false; balls[0].thrown = true; balls[0].thrower = eObj;
+                let angle = Math.atan2(pObj.y - eObj.y, pObj.x - eObj.x);
+                balls[0].vx = Math.cos(angle) * 15; balls[0].vy = Math.sin(angle) * 15;
+
+                playAnimation({
+                    duration: 999,
+                    onHit: (t) => {
+                        balls[0].thrown = false; balls[0].x = pObj.x + 15; balls[0].y = pObj.y + 15;
+                        loadScenario('basic_decision');
+                    }
+                });
+            }
+        },
+        basic_decision: {
+            dialog: "【暫停】<br>球輕輕擦過了你的衣服邊緣，然後掉在地上。裁判的視線剛好被擋住，**他沒有看到你被擊中**。<br>你要怎麼做？",
+            showAskCoach: true,
+            choices: [
+                {
+                    text: "假裝沒事，繼續留在場上比賽",
+                    action: () => { dialogBox.classList.remove('show'); loadScenario('fail_honesty'); }
+                },
+                {
+                    text: "主動舉手大喊「Out!」，並走向場外",
+                    action: () => {
+                        dialogBox.classList.add('shrunk');
+                        choicesContainer.style.display = 'none';
+                        pObj.isOut = true; 
+                        drawScene();
+                        setTimeout(() => { loadScenario('success_honesty'); }, 300);
+                    }
+                }
+            ]
+        },
+        fail_honesty: {
+            dialog: "❌ 絕對不行！<br>美式躲避球是一項紳士運動，極度仰賴球員的**「誠實 (Honor)」**。<br>只要被球擊中（包含衣服、頭髮），哪怕裁判沒看到，也必須主動承認！這嚴重違反了躲避球的精神！",
+            choices: [{ text: "重新選擇", action: () => { dialogBox.classList.remove('show'); loadScenario('basic_intro'); } }]
+        },
+        success_honesty: {
+            dialog: "✅ 非常好！這就是躲避球的最高榮譽！<br>誠實不僅是對對手的尊重，也是對這項運動的尊重。永遠記住：**誠實制 (Honor System)** 是這項運動的基石。<br><br>你已經具備正確的心態，準備好進入實戰演練了！",
+            showAskCoach: false,
+            choices: [{ text: "返回首頁選擇下一關", action: () => { dialogBox.classList.remove('show'); titleScreen.style.display = 'flex'; } }]
+        },
+
+        // ==========================================
+        // 第一關：開局與基礎攻防 (6v6)
+        // ==========================================
+        intro: {
+            setup: () => {
+                teamBlue = []; teamRed = []; balls = [];
+                let spacing = courtDrawW / 7;
+                for(let i=0; i<6; i++) {
+                    let px = courtDrawX + spacing * (i+1);
+                    let py = courtDrawY + courtDrawH - 25;
+                    let isUser = (i === 4); 
+                    let char = { x: px, y: py, color: isUser ? '#3B82F6' : '#60A5FA', hasBall: false, ballCount: 0, isOut: false, team: 'blue', isUser: isUser, name: isUser ? '你' : '' };
+                    teamBlue.push(char);
+                    if(isUser) pObj = char; 
+                    if(i === 2) tObj = char; 
+                    outTeammate = null; 
+                }
+                for(let i=0; i<6; i++) {
+                    let px = courtDrawX + spacing * (i+1);
+                    let py = courtDrawY + 25;
+                    let isTarget = (i === 1); 
+                    let char = { x: px, y: py, color: isTarget ? '#EF4444' : '#F87171', hasBall: false, ballCount: 0, isOut: false, team: 'red', isUser: false, name: '' };
+                    teamRed.push(char);
+                    if(isTarget) eObj = char;
+                }
+                let ballXs = [
+                    courtDrawX + courtDrawW * 0.15, courtDrawX + courtDrawW * 0.25, courtDrawX + courtDrawW * 0.42, 
+                    courtDrawX + courtDrawW * 0.58, courtDrawX + courtDrawW * 0.75, courtDrawX + courtDrawW * 0.85
+                ];
+                for(let i=0; i<6; i++) { balls.push({x: ballXs[i], y: CENTER_Y, isHeld: false, thrown: false, vx:0, vy:0, id: i, thrower: null}); }
+                drawScene();
+            },
+            dialog: "【第一關：開局搶球】<br>雙方 6 名球員已就位，目前全員存活。<br><br>哨音響起，雙方各派 2 名跑球員衝刺搶球！",
+            action: () => {
+                dialogBox.classList.add('shrunk');
+                choicesContainer.style.display = 'none';
+
+                let rBlue = [teamBlue[4], teamBlue[5]]; 
+                let cBlue = [teamBlue[0], teamBlue[1], teamBlue[2], teamBlue[3]]; 
+                let rRed = [teamRed[0], teamRed[1]]; 
+                let cRed = [teamRed[2], teamRed[3], teamRed[4], teamRed[5]]; 
+
+                let bStartY = rBlue.map(c => c.y); let bcStartY = cBlue.map(c => c.y);
+                let bTargetY = CENTER_Y + 20; let bcTargetY = ATTACK_LINE_P1_Y + 10; 
+                let rStartY = rRed.map(c => c.y); let rcStartY = cRed.map(c => c.y);
+                let rTargetY = CENTER_Y - 20; let rcTargetY = ATTACK_LINE_P2_Y - 10;
+
+                playAnimation({
+                    duration: 45, 
+                    onFrame: (p) => { 
+                        rBlue.forEach((c, i) => c.y = bStartY[i] + (bTargetY - bStartY[i]) * p);
+                        cBlue.forEach((c, i) => c.y = bcStartY[i] + (bcTargetY - bcStartY[i]) * p);
+                        rRed.forEach((c, i) => c.y = rStartY[i] + (rTargetY - rStartY[i]) * p);
+                        cRed.forEach((c, i) => c.y = rcStartY[i] + (rcTargetY - rcStartY[i]) * p);
+                    },
+                    onComplete: () => {
+                        rBlue[0].hasBall = true; rBlue[0].ballCount = 1; balls[4].isHeld = true; balls[4].holder = rBlue[0]; 
+                        rBlue[1].hasBall = true; rBlue[1].ballCount = 1; balls[5].isHeld = true; balls[5].holder = rBlue[1];
+                        rRed[0].hasBall = true; rRed[0].ballCount = 1; balls[0].isHeld = true; balls[0].holder = rRed[0];
+                        rRed[1].hasBall = true; rRed[1].ballCount = 1; balls[1].isHeld = true; balls[1].holder = rRed[1]; 
+                        loadScenario('decision_1');
+                    }
+                });
+            }
+        },
+        decision_1: {
+            dialog: "【暫停】<br>你成功搶到了球！<br>根據規則，開局搶到的球**必須先「退回或傳回 3米啟動線後 (Clear)」**。<br>你打算怎麼做？",
+            showAskCoach: true,
+            choices: [
+                {
+                    text: "立刻朝對手丟過去！",
+                    action: () => {
+                        dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                        pObj.hasBall = false; pObj.ballCount = 0; balls[4].isHeld = false; balls[4].thrown = true; balls[4].thrower = pObj;
+                        balls[4].x = pObj.x; balls[4].y = pObj.y;
+                        let angle = Math.atan2(eObj.y - pObj.y, eObj.x - pObj.x);
+                        balls[4].vx = Math.cos(angle) * 16; balls[4].vy = Math.sin(angle) * 16;
+                        playAnimation({ duration: 999, onHit: (t) => { t.isOut = true; loadScenario('fail_direct_attack'); }, onMiss: () => { loadScenario('fail_direct_attack'); } });
+                    }
+                },
+                {
+                    text: "帶著球退回「啟動線」後",
+                    action: () => {
+                        dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                        let startY = pObj.y; let targetY = ATTACK_LINE_P1_Y + 20; 
+                        let eStartY = eObj.y; let eTargetY = ATTACK_LINE_P2_Y - 20;
+                        playAnimation({ duration: 35, onFrame: (p) => { pObj.y = startY + (targetY - startY) * p; eObj.y = eStartY + (eTargetY - eStartY) * p; }, onComplete: () => { loadScenario('success_retreat'); } });
+                    }
+                },
+                {
+                    text: "往後傳給站在 3 米線的隊友",
+                    action: () => {
+                        dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                        pObj.hasBall = false; pObj.ballCount = 0; balls[4].isHeld = false; balls[4].thrown = true; balls[4].thrower = pObj;
+                        balls[4].x = pObj.x; balls[4].y = pObj.y;
+                        let angle = Math.atan2(tObj.y - pObj.y, tObj.x - pObj.x);
+                        balls[4].vx = Math.cos(angle) * 14; balls[4].vy = Math.sin(angle) * 14;
+                        let eStartY = eObj.y; let eTargetY = ATTACK_LINE_P2_Y - 20;
+                        playAnimation({ duration: 999, onFrame: (p) => { if (p < 0.5) eObj.y = eStartY + (eTargetY - eStartY) * (p*2); }, onHit: (t) => { t.hasBall = true; t.ballCount = 1; balls[4].thrown = false; balls[4].isHeld = true; balls[4].holder = t; loadScenario('success_pass'); }, onMiss: () => { loadScenario('success_pass'); } });
+                    }
+                }
+            ]
+        },
+        fail_direct_attack: {
+            dialog: "❌ 犯規警告！<br>因為你沒有退回 3米啟動線，球還沒「啟動」。未啟動的球砸中人無效！",
+            choices: [{ text: "重新嘗試", action: () => { dialogBox.classList.remove('show'); loadScenario('intro'); } }]
+        },
+        success_retreat: {
+            dialog: "✅ 正確！<br>你退回啟動線後了，球已「啟動」。<br><br>這時，剛好也退回線後的對手，突然朝你丟了一顆球過來！",
+            setup: () => {
+                eObj.hasBall = false; eObj.ballCount = 0;
+                balls[1].isHeld = false; balls[1].thrown = false; balls[1].thrower = eObj;
+                balls[1].x = eObj.x; balls[1].y = eObj.y;
+                let angle = Math.atan2(pObj.y - eObj.y, pObj.x - eObj.x);
+                balls[1].vx = Math.cos(angle)*15; balls[1].vy = Math.sin(angle)*15;
+            },
+            action: () => {
+                dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                balls[1].thrown = true; 
+                playAnimation({ duration: 10, onFrame: () => {}, onComplete: () => { balls[1].origVx = balls[1].vx; balls[1].origVy = balls[1].vy; balls[1].vx = 0; balls[1].vy = 0; balls[1].thrown = false; loadScenario('decision_defense'); } });
+            }
+        },
+        success_pass: {
+            dialog: "✅ 絕佳配合！<br>傳過啟動線的球也會立刻「啟動」！<br><br>此時對手剛退回線後，見你在前線，便朝你丟了一顆球！",
+            setup: () => {
+                eObj.hasBall = false; eObj.ballCount = 0;
+                balls[1].isHeld = false; balls[1].thrown = false; balls[1].thrower = eObj;
+                balls[1].x = eObj.x; balls[1].y = eObj.y;
+                let angle = Math.atan2(pObj.y - eObj.y, pObj.x - eObj.x);
+                balls[1].vx = Math.cos(angle)*15; balls[1].vy = Math.sin(angle)*15;
+            },
+            action: () => {
+                dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                balls[1].thrown = true; 
+                playAnimation({ duration: 10, onFrame: () => {}, onComplete: () => { balls[1].origVx = balls[1].vx; balls[1].origVy = balls[1].vy; balls[1].vx = 0; balls[1].vy = 0; balls[1].thrown = false; loadScenario('decision_defense_noball'); } });
+            }
+        },
+        decision_defense: {
+            dialog: "【暫停】<br>球朝你飛來了！你現在手上**有球**，要怎麼應對？",
+            showAskCoach: true,
+            choices: [
+                {
+                    text: "用手上的球去「擋球 (Block)」",
+                    action: () => {
+                        dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                        balls[1].thrown = true; balls[1].vx = balls[1].origVx; balls[1].vy = balls[1].origVy; 
+                        let resolved = false;
+                        playAnimation({ duration: 999, onHit: (t) => { if(resolved) return; resolved = true; balls[1].thrown = false; balls[1].x = pObj.x; balls[1].y = pObj.y - 22; loadScenario('success_block'); }, onMiss: () => { if(resolved) return; resolved = true; balls[1].thrown = false; balls[1].x = pObj.x; balls[1].y = pObj.y - 22; loadScenario('success_block'); } });
+                    }
+                },
+                {
+                    text: "嘗試用雙手「接球 (Catch)」",
+                    action: () => {
+                        dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                        balls[1].thrown = true; balls[1].vx = balls[1].origVx; balls[1].vy = balls[1].origVy; 
+                        let resolved = false;
+                        playAnimation({ duration: 999, onHit: (t) => { if(resolved) return; resolved = true; pObj.isOut = true; loadScenario('fail_catch_with_ball'); }, onMiss: () => { if(resolved) return; resolved = true; pObj.isOut = true; loadScenario('fail_catch_with_ball'); } });
+                    }
+                }
+            ]
+        },
+        fail_catch_with_ball: {
+            dialog: "💀 你出局了！<br>因為你**手上已經拿著一顆球**，此時想要再接住飛來的球是非常困難的，導致接球失敗！<br>記住：手上有球時的最佳防禦手段是『擋球(Block)』。",
+            choices: [{ text: "重新嘗試", action: () => { dialogBox.classList.remove('show'); pObj.isOut = false; balls[1].x = -100; balls[1].thrown = false; pObj.hasBall = true; pObj.ballCount = 1; loadScenario('success_retreat'); } }]
+        },
+        success_block: {
+            dialog: "🛡️ 擋球成功！<br>因為你手上有球，成功將對手的攻擊彈開了（Block）。<br>只要你用來擋的球沒有掉落，你就是安全的！現在我們取得了優勢，準備反擊！",
+            choices: [{ text: "進入反擊階段！", action: () => { dialogBox.classList.remove('show'); loadScenario('counter_attack'); } }]
+        },
+        decision_defense_noball: {
+            dialog: "【暫停】<br>球朝你飛來了！你剛傳完球，現在**空手**，要怎麼應對？",
+            showAskCoach: true,
+            choices: [
+                {
+                    text: "嘗試「接球 (Catch)」對手的球！",
+                    action: () => {
+                        dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                        balls[1].thrown = true; balls[1].vx = balls[1].origVx; balls[1].vy = balls[1].origVy; 
+                        let resolved = false;
+                        playAnimation({ duration: 999, onHit: (t) => { if(resolved) return; resolved = true; balls[1].thrown = false; pObj.hasBall = true; pObj.ballCount = 1; eObj.isOut = true; loadScenario('success_catch'); }, onMiss: () => { if(resolved) return; resolved = true; balls[1].thrown = false; pObj.hasBall = true; pObj.ballCount = 1; eObj.isOut = true; loadScenario('success_catch'); } });
+                    }
+                }
+            ]
+        },
+        success_catch: {
+            dialog: "🌟 完美接球！<br>你空手完美接住了球。<br>【規則】丟球的對手直接出局！（若我們有隊友出局還可將其復活）。<br>我們現在取得了優勢，準備反擊！",
+            choices: [{ text: "進入反擊階段！", action: () => { dialogBox.classList.remove('show'); loadScenario('counter_attack'); } }]
+        },
+        counter_attack: {
+            setup: () => {
+                balls.forEach(b => { b.thrown = false; b.isHeld = false; b.x = -100; }); 
+                pObj.hasBall = true; pObj.ballCount = 1; tObj.hasBall = true; tObj.ballCount = 1; eObj.isOut = false; 
+                balls[0] = {x: pObj.x, y: pObj.y, isHeld: true, thrown: false, holder: pObj, vx:0, vy:0};
+                balls[1] = {x: tObj.x, y: tObj.y, isHeld: true, thrown: false, holder: tObj, vx:0, vy:0};
+                drawScene();
+            },
+            dialog: "🔥 【反擊階段】<br>現在你和旁邊的隊友手上各有一顆啟動的球。<br>美式躲避球場上最重要的攻擊觀念是「團隊同步攻擊」。",
+            showAskCoach: true,
+            choices: [
+                {
+                    text: "喊「3,2,1」，和隊友同時丟球！",
+                    action: () => {
+                        dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                        pObj.hasBall = false; pObj.ballCount = 0; balls[0].isHeld = false; balls[0].thrown = true; balls[0].thrower = pObj;
+                        tObj.hasBall = false; tObj.ballCount = 0; balls[1].isHeld = false; balls[1].thrown = true; balls[1].thrower = tObj;
+                        
+                        let angle1 = Math.atan2(eObj.y - pObj.y, eObj.x - pObj.x); balls[0].vx = Math.cos(angle1)*16; balls[0].vy = Math.sin(angle1)*16;
+                        let angle2 = Math.atan2(eObj.y - tObj.y, eObj.x - tObj.x); balls[1].vx = Math.cos(angle2)*16; balls[1].vy = Math.sin(angle2)*16;
+                        
+                        let resolved = false;
+                        playAnimation({ duration: 999, onHit: (t) => { if(resolved) return; resolved = true; eObj.isOut = true; loadScenario('success_team_throw'); }, onMiss: () => { if(resolved) return; resolved = true; eObj.isOut = true; loadScenario('success_team_throw'); } });
+                    }
+                }
+            ]
+        },
+        success_team_throw: {
+            dialog: "💥 完美集火 (Team Throw)！<br>你和隊友同時丟球形成交叉火網，對手防不勝防直接出局！<br>第一關訓練完成！",
+            choices: [{ text: "返回首頁選擇下一關", action: () => { dialogBox.classList.remove('show'); titleScreen.style.display = 'flex'; } }]
+        },
+
+        // ==========================================
+        // 第二關：進階觀念與危機 (中盤)
+        // ==========================================
+        level2_intro: {
+            setup: () => {
+                teamBlue = []; teamRed = []; balls = [];
+                let spacing = courtDrawW / 7;
+                for(let i=0; i<6; i++) {
+                    let px = courtDrawX + spacing * (i+1); let py = courtDrawY + courtDrawH - 50; 
+                    let isOut = (i === 0 || i === 1 || i === 5); let isUser = (i === 3); 
+                    let char = { x: px, y: py, color: isUser ? '#3B82F6' : '#60A5FA', hasBall: false, ballCount: 0, isOut: isOut, team: 'blue', isUser: isUser, name: isUser ? '你' : '' };
+                    teamBlue.push(char); if(isUser) pObj = char; 
+                }
+                for(let i=0; i<6; i++) {
+                    let px = courtDrawX + spacing * (i+1); let py = courtDrawY + 50;
+                    let isOut = (i === 1 || i === 4 || i === 5); let isTarget = (i === 2); 
+                    let char = { x: px, y: py, color: isTarget ? '#EF4444' : '#F87171', hasBall: false, ballCount: 0, isOut: isOut, team: 'red', isUser: false, name: '' };
+                    teamRed.push(char); if(isTarget) eObj = char;
+                }
+                for(let i=0; i<6; i++) { balls.push({x: -100, y: -100, isHeld: false, thrown: false, vx:0, vy:0, id: i, thrower: null, hidden: true}); }
+                
+                teamBlue[2].hasBall = true; teamBlue[2].ballCount = 1;
+                teamBlue[3].hasBall = true; teamBlue[3].ballCount = 1;
+                teamBlue[4].hasBall = true; teamBlue[4].ballCount = 1;
+                balls[3] = {x: courtDrawX + courtDrawW/2, y: courtDrawY + courtDrawH - 100, isHeld: false, thrown: false, vx:0, vy:0, id: 3};
+
+                teamRed[0].hasBall = true; teamRed[0].ballCount = 1;
+                teamRed[2].hasBall = true; teamRed[2].ballCount = 1;
+                drawScene();
+            },
+            dialog: "【第二關：進階規則】<br>比賽進入中盤殘局 (3v3)。<br>目前我們隊上掌握了 **4 顆球**，對手只有 2 顆。<br>雙方都在互相試探，沒人敢輕易丟球...",
+            action: () => {
+                dialogBox.classList.add('shrunk');
+                setTimeout(() => { loadScenario('level2_burden'); }, 1000);
+            }
+        },
+        level2_burden: {
+            dialog: "【裁判鳴哨】<br>裁判指著你們大喊：「Ten! Nine! Eight!」<br><br>【Burden 規則】當你們擁有場上多數球時，必須在10秒內發起攻擊，否則將被判交出所有球權！你要怎麼做？",
+            showAskCoach: true,
+            choices: [
+                {
+                    text: "在倒數結束前，趕快組織隊友一起丟球！",
+                    action: () => {
+                        dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                        pObj.hasBall = false; pObj.ballCount = 0; teamBlue[4].hasBall = false; teamBlue[4].ballCount = 0;
+                        balls[0] = {x: pObj.x, y: pObj.y, isHeld: false, thrown: true, thrower: pObj, vx: -3, vy: -16};
+                        balls[1] = {x: teamBlue[4].x, y: teamBlue[4].y, isHeld: false, thrown: true, thrower: teamBlue[4], vx: 3, vy: -16};
+                        let resolved = false;
+                        playAnimation({ duration: 999, onHit: () => { if(resolved) return; resolved = true; loadScenario('level2_boundary_attack'); }, onMiss: () => { if(resolved) return; resolved = true; loadScenario('level2_boundary_attack'); } });
+                    }
+                },
+                {
+                    text: "撐到 10 秒都不丟球",
+                    action: () => {
+                        dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                        pObj.hasBall = false; pObj.ballCount = 0; teamBlue[2].hasBall = false; teamBlue[2].ballCount = 0; teamBlue[4].hasBall = false; teamBlue[4].ballCount = 0;
+                        balls[0] = {x: pObj.x, y: pObj.y, isHeld: false, thrown: false, hidden: false}; balls[1] = {x: teamBlue[2].x, y: teamBlue[2].y, isHeld: false, thrown: false, hidden: false}; balls[2] = {x: teamBlue[4].x, y: teamBlue[4].y, isHeld: false, thrown: false, hidden: false};
+                        let startY0 = balls[0].y, startY1 = balls[1].y, startY2 = balls[2].y; let targetY = CENTER_Y - 40; 
+                        playAnimation({ duration: 45, onFrame: (p) => { balls[0].y = startY0 + (targetY - startY0) * p; balls[1].y = startY1 + (targetY - startY1) * p; balls[2].y = startY2 + (targetY - startY2) * p; }, onComplete: () => { loadScenario('fail_burden'); } });
+                    }
+                }
+            ]
+        },
+        fail_burden: {
+            dialog: "❌ 犯規！<br>10 秒時間到！裁判吹哨，因為你們沒有在規定時間內消解 Burden，必須將所有球權交給對手。<br>現在對方掌握了全部的球，我們陷入極大危機！",
+            choices: [{ text: "重新嘗試", action: () => { dialogBox.classList.remove('show'); loadScenario('level2_intro'); } }]
+        },
+        level2_boundary_attack: {
+            dialog: "✅ 正確！<br>面對 Burden 壓力依然組織進攻。雖然對手躲開了，但你們成功消解了秒數危機。<br><br>這時對手撿起球，發動猛烈反擊！兩顆球朝你飛來，你被逼到了白色的「邊線」旁！",
+            setup: () => {
+                eObj.isOut = false; eObj.hasBall = false; eObj.ballCount = 0; teamRed[0].hasBall = false; teamRed[0].ballCount = 0;
+                balls[0] = {x: eObj.x, y: eObj.y, isHeld: false, thrown: false, thrower: eObj}; 
+                let angle = Math.atan2(pObj.y - eObj.y, pObj.x - eObj.x); balls[0].vx = Math.cos(angle)*15; balls[0].vy = Math.sin(angle)*15;
+                balls[1] = {x: teamRed[0].x, y: teamRed[0].y, isHeld: false, thrown: false, thrower: teamRed[0]}; 
+                let angle2 = Math.atan2(pObj.y - teamRed[0].y, pObj.x - teamRed[0].x); balls[1].vx = Math.cos(angle2)*15; balls[1].vy = Math.sin(angle2)*15;
+            },
+            action: () => {
+                dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                balls[0].thrown = true; balls[1].thrown = true;
+                playAnimation({ duration: 10, onFrame: () => {}, onComplete: () => { balls[0].origVx = balls[0].vx; balls[0].origVy = balls[0].vy; balls[0].vx = 0; balls[0].vy = 0; balls[0].thrown = false; balls[1].origVx = balls[1].vx; balls[1].origVy = balls[1].vy; balls[1].vx = 0; balls[1].vy = 0; balls[1].thrown = false; loadScenario('level2_boundary_defend'); } });
+            }
+        },
+        level2_boundary_defend: {
+            dialog: "【暫停】<br>兩顆球夾擊！你手上剛好**有一顆球**。如果往旁邊跳可以完全躲開，但你的腳可能會踩到白色的邊線。你要怎麼做？",
+            showAskCoach: true,
+            choices: [
+                {
+                    text: "死守界內，用手上的球「擋 (Block)」！",
+                    action: () => {
+                        dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                        balls[0].thrown = true; balls[1].thrown = true; 
+                        balls[0].vx = balls[0].origVx; balls[0].vy = balls[0].origVy; balls[1].vx = balls[1].origVx; balls[1].vy = balls[1].origVy; 
+                        let resolved = false;
+                        playAnimation({ duration: 999, onHit: (t) => { if(resolved) return; resolved = true; balls[0].thrown = false; balls[0].x = pObj.x - 10; balls[0].y = pObj.y - 20; balls[1].thrown = false; balls[1].x = pObj.x + 10; balls[1].y = pObj.y - 20; loadScenario('level2_end'); }, onMiss: () => { if(resolved) return; resolved = true; balls[0].thrown = false; balls[0].x = pObj.x - 10; balls[0].y = pObj.y - 20; balls[1].thrown = false; balls[1].x = pObj.x + 10; balls[1].y = pObj.y - 20; loadScenario('level2_end'); } });
+                    }
+                },
+                {
+                    text: "為了不被砸中，直接往界外跳！",
+                    action: () => {
+                        dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                        balls[0].thrown = true; balls[1].thrown = true;
+                        balls[0].vx = balls[0].origVx; balls[0].vy = balls[0].origVy; balls[1].vx = balls[1].origVx; balls[1].vy = balls[1].origVy; 
+                        let startX = pObj.x; let resolved = false;
+                        playAnimation({ duration: 30, onFrame: (p) => { pObj.x = startX + 60 * p; }, onMiss: () => { if(resolved) return; resolved = true; pObj.isOut = true; loadScenario('fail_boundary'); }, onHit: () => { if(resolved) return; resolved = true; pObj.isOut = true; loadScenario('fail_boundary'); } });
+                    }
+                }
+            ]
+        },
+        fail_boundary: {
+            dialog: "💀 踩線出局！<br>你成功躲開了球，但你踩到了白色的邊線！<br>【規則】美式躲避球極度嚴格，除了去撿球以外，**任何時候踩到邊線或出界，都直接判出局！**",
+            choices: [{ text: "重新嘗試", action: () => { dialogBox.classList.remove('show'); loadScenario('level2_intro'); } }]
+        },
+        level2_end: {
+            dialog: "🎉 恭喜通關第二關！<br>你學會了：<br>1. Burden (十秒持球) 的壓力處理<br>2. 踩線即出局的界線觀念<br>3. 遭遇夾擊時冷靜擋球",
+            showAskCoach: false,
+            choices: [{ text: "回到首頁", action: () => { dialogBox.classList.remove('show'); titleScreen.style.display = 'flex'; } }]
+        },
+
+        // ==========================================
+        // 第三關：彈射球與團隊救援 (Assist Catch)
+        // ==========================================
+        level3_intro: {
+            setup: () => {
+                teamBlue = []; teamRed = []; balls = [];
+                let spacing = courtDrawW / 7;
+                for(let i=0; i<6; i++) {
+                    let px = courtDrawX + spacing * (i+1); let py = courtDrawY + courtDrawH - 40; 
+                    let isOut = (i === 0 || i === 1); let isUser = (i === 4); 
+                    let char = { x: px, y: py, color: isUser ? '#3B82F6' : '#60A5FA', hasBall: false, ballCount: 0, isOut: isOut, team: 'blue', isUser: isUser, name: isUser ? '你' : '' };
+                    teamBlue.push(char); if(isUser) pObj = char; if(i === 3) tObj = char; if(i === 0) outTeammate = char;
+                }
+                pObj.x = courtDrawX + courtDrawW * 0.65; tObj.x = courtDrawX + courtDrawW * 0.45;
+                for(let i=0; i<6; i++) {
+                    let px = courtDrawX + spacing * (i+1); let py = courtDrawY + 40;
+                    let isTarget = (i === 2); let char = { x: px, y: py, color: isTarget ? '#EF4444' : '#F87171', hasBall: false, ballCount: 0, isOut: false, team: 'red', isUser: false, name: '' };
+                    teamRed.push(char); if(isTarget) eObj = char;
+                }
+                for(let i=0; i<6; i++) { balls.push({x: -100, y: -100, isHeld: false, thrown: false, vx:0, vy:0, id: i, thrower: null, hidden: true}); }
+                eObj.hasBall = true; eObj.ballCount = 1; drawScene();
+            },
+            dialog: "【第三關：團隊救援】<br>比賽來到白熱化階段。<br>對手看準了站在你旁邊的隊友，猛力丟出了一記快球！",
+            action: () => {
+                dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                eObj.hasBall = false; eObj.ballCount = 0;
+                balls[0] = {x: eObj.x, y: eObj.y, isHeld: false, thrown: true, thrower: eObj, hidden: false};
+                let angle = Math.atan2(tObj.y - eObj.y, tObj.x - eObj.x);
+                balls[0].vx = Math.cos(angle) * 16; balls[0].vy = Math.sin(angle) * 16;
+                playAnimation({
+                    duration: 999, 
+                    onHit: (t) => { 
+                        if(t === tObj) {
+                            balls[0].thrown = false; balls[0].thrower = tObj; 
+                            let bounceAngle = Math.atan2(pObj.y - tObj.y, pObj.x - tObj.x);
+                            balls[0].vx = Math.cos(bounceAngle) * 12; balls[0].vy = Math.sin(bounceAngle) * 12; balls[0].origVx = balls[0].vx; balls[0].origVy = balls[0].vy;
+                            playAnimation({ duration: 15, onFrame: () => { balls[0].x += balls[0].vx * 0.5; balls[0].y += balls[0].vy * 0.5; }, onComplete: () => { balls[0].vx = 0; balls[0].vy = 0; loadScenario('level3_rescue'); } });
+                        }
+                    }
+                });
+            }
+        },
+        level3_rescue: {
+            dialog: "【暫停】<br>糟糕，球砸中了你的隊友，並且彈飛了過來！<br>【彈射判定】砸到人後彈飛的球，只要沒碰到地板或死球，都是「活球」！<br>你要怎麼做？",
+            showAskCoach: true,
+            choices: [
+                {
+                    text: "1. 完美「補接」這顆彈飛的球！",
+                    action: () => {
+                        dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                        balls[0].thrown = true; balls[0].vx = balls[0].origVx; balls[0].vy = balls[0].origVy; 
+                        let startX = pObj.x; let startY = pObj.y; let resolved = false;
+                        playAnimation({ duration: 30, onFrame: (p) => { pObj.x = startX - 40 * p; pObj.y = startY - 20 * p; }, onHit: (t) => { if(resolved) return; resolved = true; balls[0].thrown = false; pObj.hasBall = true; pObj.ballCount = 1; eObj.isOut = true; loadScenario('success_rescue'); }, onMiss: () => { if(resolved) return; resolved = true; balls[0].thrown = false; pObj.hasBall = true; pObj.ballCount = 1; eObj.isOut = true; loadScenario('success_rescue'); } });
+                    }
+                },
+                {
+                    text: "2. 嘗試補接，但沒接好讓球落地(奶油手)",
+                    action: () => {
+                        dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                        balls[0].thrown = true; balls[0].vx = balls[0].origVx; balls[0].vy = balls[0].origVy; 
+                        let startX = pObj.x; let startY = pObj.y; let resolved = false;
+                        playAnimation({
+                            duration: 30, onFrame: (p) => { pObj.x = startX - 40 * p; pObj.y = startY - 20 * p; },
+                            onHit: (t) => {
+                                if(resolved) return; resolved = true;
+                                let dropStartY = balls[0].y;
+                                playAnimation({ duration: 15, onFrame: (p) => { balls[0].y = dropStartY + 40 * p; }, onComplete: () => { balls[0].thrown = false; pObj.isOut = true; tObj.isOut = true; loadScenario('fail_fumble'); } });
+                            },
+                            onMiss: () => { if(resolved) return; resolved = true; balls[0].thrown = false; pObj.isOut = true; tObj.isOut = true; loadScenario('fail_fumble'); }
+                        });
+                    }
+                },
+                {
+                    text: "3. 為了安全起見，退開讓球直接落地",
+                    action: () => {
+                        dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                        balls[0].thrown = true; balls[0].vx = balls[0].origVx; balls[0].vy = balls[0].origVy; 
+                        let startX = pObj.x; let resolved = false;
+                        playAnimation({ duration: 30, onFrame: (p) => { pObj.x = startX + 40 * p; }, onComplete: () => { if(resolved) return; resolved = true; balls[0].thrown = false; tObj.isOut = true; loadScenario('fail_rescue'); }, onMiss: () => { if(resolved) return; resolved = true; balls[0].thrown = false; tObj.isOut = true; loadScenario('fail_rescue'); }, onHit: () => { if(resolved) return; resolved = true; balls[0].thrown = false; tObj.isOut = true; loadScenario('fail_rescue'); } });
+                    }
+                }
+            ]
+        },
+        fail_fumble: {
+            dialog: "💀 慘遭雙殺！(Double Out)<br>你碰到了彈飛的活球，卻沒有接穩讓它落地了。<br>【規則】這是一次災難性的失誤！因為球還是活的，被砸中的隊友會出局，而碰到球卻「奶油手」的你，也視同被擊中，**兩人同時出局！**",
+            choices: [{ text: "重新嘗試", action: () => { dialogBox.classList.remove('show'); loadScenario('level3_intro'); } }]
+        },
+        fail_rescue: {
+            dialog: "💀 隊友出局了。<br>球落地變成死球，被砸中的隊友只能黯然退場。<br>雖然你很安全，但你們錯失了一個反殺並拯救隊友的絕佳機會！",
+            choices: [{ text: "重新嘗試", action: () => { dialogBox.classList.remove('show'); loadScenario('level3_intro'); } }]
+        },
+        success_rescue: {
+            dialog: "🌟 神級救援 (Assist Catch)！<br>你成功接住了彈飛的球！<br>【規則】這視同完美的接殺！不僅丟球的對手出局，**被砸中的隊友免於出局，而且還能額外復活一名場外隊友！**",
+            setup: () => { if(outTeammate) outTeammate.isOut = false; drawScene(); },
+            choices: [{ text: "完成第三關！", action: () => { dialogBox.classList.remove('show'); loadScenario('level3_end'); } }]
+        },
+        level3_end: {
+            dialog: "🎉 恭喜通關第三關！<br>你學會了美式躲避球最精華的技巧：<br>1. 彈射球的活球判定<br>2. 拯救隊友的 Assist Catch",
+            showAskCoach: false,
+            choices: [{ text: "回到首頁", action: () => { dialogBox.classList.remove('show'); titleScreen.style.display = 'flex'; } }]
+        },
+
+        // ==========================================
+        // 第四關：攻擊戰術與暗號 (認球不認人)
+        // ==========================================
+        level4_intro: {
+            setup: () => {
+                teamBlue = []; teamRed = []; balls = [];
+                let spacing = courtDrawW / 5; 
+                for(let i=0; i<4; i++) {
+                    let px = courtDrawX + spacing * (i+1); let py = courtDrawY + courtDrawH - 50;
+                    let hasBall = (i !== 2); let isUser = (i === 1);  
+                    let char = { x: px, y: py, color: isUser ? '#3B82F6' : '#60A5FA', hasBall: hasBall, ballCount: hasBall ? 1 : 0, isOut: false, team: 'blue', isUser: isUser, name: isUser ? '你' : '' };
+                    teamBlue.push(char); if(isUser) pObj = char;
+                }
+                for(let i=0; i<4; i++) {
+                    let px = courtDrawX + spacing * (i+1); let py = courtDrawY + 50;
+                    let char = { x: px, y: py, color: '#F87171', hasBall: false, ballCount: 0, isOut: false, team: 'red', isUser: false, name: '' };
+                    teamRed.push(char);
+                }
+                drawScene();
+            },
+            dialog: "【第四關：攻擊戰術與暗號】<br>躲避球是高度團隊合作的運動，攻擊時必須透過暗號來「同步集火」。<br>為了避免混亂，場上的戰術暗號（例如：Play 2）統一是指：**「從左邊數過來的第幾個『有拿球的人』負責攻擊」**。",
+            action: () => {
+                dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                loadScenario('level4_s1');
+            }
+        },
+        level4_s1: {
+            dialog: "【情境一：基本認人】<br>我方場上 4 個人，共有 3 顆球。<br>持球狀況從左到右為：隊友(持球)、你(持球)、隊友(空手)、隊友(持球)。<br><br>這時隊長大喊：**「戰術比 2 ！」**<br>請問現在應該是由哪位出手攻擊？",
+            showAskCoach: true,
+            choices: [
+                { text: "最左邊的隊友", action: () => { dialogBox.classList.remove('show'); loadScenario('fail_l4_s1'); } },
+                {
+                    text: "是我！(我是左邊數來第 2 個拿球的人)",
+                    action: () => {
+                        dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                        pObj.hasBall = false; pObj.ballCount = 0;
+                        balls[0] = {x: pObj.x, y: pObj.y, isHeld: false, thrown: true, thrower: pObj, vx: 0, vy: -8, hidden: false};
+                        let resolved = false;
+                        playAnimation({ duration: 60, onHit: (t) => { if(resolved) return; resolved = true; balls[0].thrown = false; loadScenario('level4_s2_intro'); }, onMiss: () => { if(resolved) return; resolved = true; balls[0].thrown = false; loadScenario('level4_s2_intro'); } });
+                    }
+                },
+                { text: "最右邊的隊友", action: () => { dialogBox.classList.remove('show'); loadScenario('fail_l4_s1'); } }
+            ]
+        },
+        fail_l4_s1: {
+            dialog: "❌ 搞錯人啦！<br>戰術喊「2」，意思是「左邊數來第 2 個有拿球的人」。第 3 個人空手要跳過，所以第 2 個拿球的人是你！",
+            choices: [{ text: "重新嘗試", action: () => { dialogBox.classList.remove('show'); loadScenario('level4_intro'); } }]
+        },
+        level4_s2_intro: {
+            setup: () => {
+                teamBlue = []; teamRed = []; balls = [];
+                let spacing = courtDrawW / 4; 
+                for(let i=0; i<3; i++) {
+                    let px = courtDrawX + spacing * (i+1); let py = courtDrawY + courtDrawH - 50; 
+                    let isUser = (i === 1); let ballCount = isUser ? 2 : 1; 
+                    let char = { x: px, y: py, color: isUser ? '#3B82F6' : '#60A5FA', hasBall: true, ballCount: ballCount, isOut: false, team: 'blue', isUser: isUser, name: isUser ? '你' : '' };
+                    teamBlue.push(char); if(isUser) pObj = char;
+                }
+                for(let i=0; i<3; i++) {
+                    let px = courtDrawX + spacing * (i+1); let py = courtDrawY + 50;
+                    let char = { x: px, y: py, color: '#F87171', hasBall: false, ballCount: 0, isOut: false, team: 'red', isUser: false, name: '' };
+                    teamRed.push(char);
+                }
+                drawScene();
+            },
+            dialog: "✅ 正確！跳過空手的人，只數有拿球的人。<br><br>現在來看進階情境。場上剩 3 人，我們擁有 4 顆球。看畫面：左邊隊友 1 顆，**你(中間)拿了 2 顆球**，右邊隊友 1 顆。",
+            action: () => {
+                dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                loadScenario('level4_s2');
+            }
+        },
+        level4_s2: {
+            dialog: "【情境二：一人多球】<br>我方 3 人 4 球。左(1球)、你(2球)、右(1球)。<br><br>這時隊長大喊：**「戰術比 3 ！」**<br>請問這次該由誰出手攻擊？",
+            showAskCoach: true,
+            choices: [
+                {
+                    text: "最右邊的隊友",
+                    action: () => {
+                        dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                        let rightMate = teamBlue[2]; 
+                        rightMate.ballCount = 0; rightMate.hasBall = false;
+                        balls[0] = {x: rightMate.x, y: rightMate.y, isHeld: false, thrown: true, thrower: rightMate, vx: 0, vy: -8, hidden: false};
+                        let resolved = false;
+                        playAnimation({ duration: 60, onHit: (t) => { if(resolved) return; resolved = true; balls[0].thrown = false; loadScenario('level4_s3_intro'); }, onMiss: () => { if(resolved) return; resolved = true; balls[0].thrown = false; loadScenario('level4_s3_intro'); } });
+                    }
+                },
+                { text: "還是我！(我手上的其中一顆球)", action: () => { dialogBox.classList.remove('show'); loadScenario('fail_l4_s2'); } }
+            ]
+        },
+        fail_l4_s2: {
+            dialog: "❌ 搞錯啦！<br>這裡有個重要觀念：**先看人，再看球**！<br>就算你手上有 2 顆球，你依然只是「第 2 個有拿球的人」。所以戰術喊 3，代表的是最右邊的隊友！",
+            choices: [{ text: "重新嘗試", action: () => { dialogBox.classList.remove('show'); loadScenario('level4_s2_intro'); } }]
+        },
+        level4_s3_intro: {
+            setup: () => {
+                teamBlue = []; teamRed = []; balls = [];
+                let spacing = courtDrawW / 6; 
+                for(let i=0; i<5; i++) {
+                    let px = courtDrawX + spacing * (i+1); let py = courtDrawY + courtDrawH - 50; 
+                    let isUser = (i === 4); let hasBall = (i === 0 || i === 4); 
+                    let char = { x: px, y: py, color: isUser ? '#3B82F6' : '#60A5FA', hasBall: hasBall, ballCount: hasBall ? 1 : 0, isOut: false, team: 'blue', isUser: isUser, name: isUser ? '你' : '' };
+                    teamBlue.push(char); if(isUser) pObj = char;
+                }
+                for(let i=0; i<5; i++) {
+                    let px = courtDrawX + spacing * (i+1); let py = courtDrawY + 50;
+                    let char = { x: px, y: py, color: '#F87171', hasBall: false, ballCount: 0, isOut: false, team: 'red', isUser: false, name: '' };
+                    teamRed.push(char);
+                }
+                drawScene();
+            },
+            dialog: "✅ 沒錯！不管一個人拿幾顆球，他都只算一個順位。<br><br>我們來看情境三：場上有 5 個人，只有 2 顆球。最左邊拿 1 顆，**你(最右邊)拿 1 顆**，中間三個全部空手。",
+            action: () => {
+                dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                loadScenario('level4_s3');
+            }
+        },
+        level4_s3: {
+            dialog: "【情境三：長距離跨度】<br>左(1球)、空、空、空、你(1球)。<br><br>這時隊長大喊：**「戰術比 2 ！」**<br>請問這次該由誰出手攻擊？",
+            showAskCoach: true,
+            choices: [
+                { text: "最左邊的隊友", action: () => { dialogBox.classList.remove('show'); loadScenario('fail_l4_s3'); } },
+                { text: "中間空手的隊友", action: () => { dialogBox.classList.remove('show'); loadScenario('fail_l4_s3'); } },
+                {
+                    text: "是我！(我是最右邊的第 2 顆球)",
+                    action: () => {
+                        dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                        pObj.hasBall = false; pObj.ballCount = 0; 
+                        balls[0] = {x: pObj.x, y: pObj.y, isHeld: false, thrown: true, thrower: pObj, vx: 0, vy: -8, hidden: false};
+                        let resolved = false;
+                        playAnimation({ duration: 60, onHit: (t) => { if(resolved) return; resolved = true; balls[0].thrown = false; loadScenario('level4_s4_intro'); }, onMiss: () => { if(resolved) return; resolved = true; balls[0].thrown = false; loadScenario('level4_s4_intro'); } });
+                    }
+                }
+            ]
+        },
+        fail_l4_s3: {
+            dialog: "❌ 算錯啦！<br>中間的隊友都是空手，直接跳過不數！所以從左邊數過來的「第 2 個有球的人」，確確實實就是在最右邊的你！",
+            choices: [{ text: "重新嘗試", action: () => { dialogBox.classList.remove('show'); loadScenario('level4_s3_intro'); } }]
+        },
+        level4_s4_intro: {
+            setup: () => {
+                teamBlue = []; teamRed = []; balls = [];
+                let spacing = courtDrawW / 4; 
+                for(let i=0; i<3; i++) {
+                    let px = courtDrawX + spacing * (i+1); let py = courtDrawY + courtDrawH - 50; 
+                    let isUser = (i === 1); let hasBall = (i === 0 || i === 1); 
+                    let ballCount = (i === 0) ? 2 : (i === 1 ? 1 : 0); 
+                    let char = { x: px, y: py, color: isUser ? '#3B82F6' : '#60A5FA', hasBall: hasBall, ballCount: ballCount, isOut: false, team: 'blue', isUser: isUser, name: isUser ? '你' : '' };
+                    teamBlue.push(char); if(isUser) pObj = char; if(i === 0) tObj = char; 
+                }
+                for(let i=0; i<3; i++) {
+                    let px = courtDrawX + spacing * (i+1); let py = courtDrawY + 50;
+                    let char = { x: px, y: py, color: '#F87171', hasBall: false, ballCount: 0, isOut: false, team: 'red', isUser: false, name: '' };
+                    teamRed.push(char);
+                }
+                drawScene();
+            },
+            dialog: "✅ 正確！距離再遠，只要中間的人空手就直接跳過。<br><br>最後是情境四，綜合考驗！<br>場上 3 個人，左邊的隊友拿了 **2 顆球**，你(中間)拿了 1 顆，右邊空手。",
+            action: () => {
+                dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                loadScenario('level4_s4');
+            }
+        },
+        level4_s4: {
+            dialog: "【情境四：先看人還是先看球？】<br>左邊隊友(2球)、你(1球)、右邊隊友(空手)。<br><br>這時隊長大喊：**「戰術比 2 ！」**<br>請問這次該由誰出手攻擊？",
+            showAskCoach: true,
+            choices: [
+                { text: "左邊的隊友！(他手上的第2顆球)", action: () => { dialogBox.classList.remove('show'); loadScenario('fail_l4_s4'); } },
+                {
+                    text: "是我！(我是第2個人)",
+                    action: () => {
+                        dialogBox.classList.add('shrunk'); choicesContainer.style.display = 'none';
+                        pObj.hasBall = false; pObj.ballCount = 0;
+                        balls[0] = {x: pObj.x, y: pObj.y, isHeld: false, thrown: true, thrower: pObj, vx: 0, vy: -8, hidden: false};
+                        let resolved = false;
+                        playAnimation({ duration: 60, onHit: (t) => { if(resolved) return; resolved = true; balls[0].thrown = false; loadScenario('level4_end'); }, onMiss: () => { if(resolved) return; resolved = true; balls[0].thrown = false; loadScenario('level4_end'); } });
+                    }
+                },
+                { text: "右邊空手的隊友", action: () => { dialogBox.classList.remove('show'); loadScenario('fail_l4_s4'); } }
+            ]
+        },
+        fail_l4_s4: {
+            dialog: "❌ 搞錯啦！<br>記住最高指導原則：**先看人，再看球**！<br>左邊的隊友是第 1 個人，而你是從左邊數過來的第 2 個人。所以當戰術喊「2」時，是由身為第 2 個人的你，出手攻擊！",
+            choices: [{ text: "重新嘗試", action: () => { dialogBox.classList.remove('show'); loadScenario('level4_s4_intro'); } }]
+        },
+        level4_end: {
+            dialog: "🎉 恭喜通關第四關！<br>你學會了最核心的戰術暗號邏輯：<br>1. **先看人，再看球**：永遠先以「從左至右的人」為基準。<br>2. 空手者跳過不數。<br>3. 一人多球時，依然只佔一個順位。<br><br>這能讓團隊的集火攻擊無懈可擊！",
+            showAskCoach: false,
+            choices: [
+                { text: "回到首頁", action: () => { dialogBox.classList.remove('show'); titleScreen.style.display = 'flex'; } },
+                { text: "✨ 讓教練進行最終總結", isAi: true, action: async (btnElement) => { btnElement.innerHTML = '<span class="spinner"></span> 正在呼叫教練...'; btnElement.disabled = true; const prompt = `玩家剛剛完成了美式躲避球的最高階戰術關卡，學會了團隊攻擊暗號邏輯：最高指導原則是「先看人，再看球(從左數第幾個有拿球的人)」，空手者跳過，且一人多球時也只算一個順位。這可以讓團隊完美同步攻擊。請化身熱血教練，用繁體中文給他一段充滿熱情、讚賞他具備職業選手戰術素養的結業語錄（約50-80字）！`; const summary = await fetchGeminiAPI(prompt); dialogText.innerHTML = `<strong>✨ 教練的最終點評：</strong><br><br>${summary.replace(/\n/g, '<br>')}`; btnElement.style.display = 'none'; } }
+            ]
+        }
+    };
+
+    function showDialog(text, hasNextBtn = false, showAskCoach = false) {
+        dialogText.innerHTML = text;
+        choicesContainer.classList.add('hidden');
+        choicesContainer.style.display = 'none'; 
+        nextBtn.style.display = hasNextBtn ? 'block' : 'none';
+        
+        toggleAskBtn.style.display = showAskCoach ? 'block' : 'none';
+        askCoachContainer.style.display = 'none'; 
+        aiResponse.style.display = 'none';
+
+        dialogBox.classList.remove('shrunk');
+        setTimeout(() => { dialogBox.classList.add('show'); }, 50);
+    }
+
+    function showChoices(choices, showAskCoach = false) {
+        choicesContainer.innerHTML = '';
+        choices.forEach((choice, index) => {
+            let btn = document.createElement('button');
+            btn.className = `choice-btn ${choice.isAi ? 'ai-btn' : ''}`;
+            
+            if (choice.isAi) {
+                btn.innerHTML = `<span class="ai-icon">✨</span><span>${choice.text}</span>`;
+            } else {
+                btn.innerHTML = `<span class="number">${index + 1}</span><span>${choice.text}</span>`;
+            }
+            
+            btn.onclick = () => choice.action(btn);
+            choicesContainer.appendChild(btn);
+        });
+        choicesContainer.classList.remove('hidden');
+        choicesContainer.style.display = 'flex';
+        nextBtn.style.display = 'none';
+        
+        toggleAskBtn.style.display = showAskCoach ? 'block' : 'none';
+        askCoachContainer.style.display = 'none'; 
+        aiResponse.style.display = 'none';
+
+        dialogBox.classList.remove('shrunk');
+    }
+
+    function loadScenario(scenarioId) {
+        currentScenarioNode = scenarios[scenarioId];
+        if (currentScenarioNode.setup) currentScenarioNode.setup();
+        if (currentScenarioNode.choices) {
+            dialogText.innerHTML = currentScenarioNode.dialog;
+            showChoices(currentScenarioNode.choices, currentScenarioNode.showAskCoach);
+            dialogBox.classList.add('show');
+        } else if (currentScenarioNode.action) {
+            showDialog(currentScenarioNode.dialog, true, currentScenarioNode.showAskCoach);
+            nextBtn.onclick = () => {
+                dialogBox.classList.remove('show');
+                setTimeout(() => { currentScenarioNode.action(); }, 300); 
+            };
+        }
+    }
+
+    window.startGame = function(scenarioId) {
+        titleScreen.style.display = 'none';
+        resizeCanvas(); 
+        loadScenario(scenarioId);
+    };
+
+</script>
+</body>
+</html>
